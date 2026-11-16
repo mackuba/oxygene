@@ -100,7 +100,7 @@ describe Oxygene::CARRepo do
       cid_map["app.bsky.feed.like/3jt6wh4b3tv2z"].to_s.should == "bafyreibhlhpbwy5xv7ilkpbmw475nfaxgfidptul62ljl5uu4pnvbnd6oe"
       cid_map["chat.bsky.actor.declaration/self"].to_s.should == "bafyreid7e7r3m3aqk3qdooo2s4vm53rr37fdgc5e2f43fvaonhthi3rpfy"
 
-      profile = repo.section_with_cid(cid_map["app.bsky.actor.profile/self"])
+      profile = repo.section_with_cid(cid_map["app.bsky.actor.profile/self"]).json_body
       profile["$type"].should == "app.bsky.actor.profile"
       profile["displayName"].should == "Bluesky"
     end

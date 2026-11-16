@@ -33,7 +33,7 @@ module Oxygene
 
       raise DecodeError, "CAR repository has no root commit" if roots.empty?
 
-      @commit_section = section_with_cid(roots.first, use_map: true, return_body: false)
+      @commit_section = section_with_cid(roots.first, use_map: true)
       raise DecodeError, "Root commit not found in the archive: #{roots.first.inspect}" if @commit_section.nil?
 
       commit_body = @commit_section.decoded_body
@@ -96,7 +96,7 @@ module Oxygene
         starting_node_cid = starting_node_cid.value if starting_node_cid.is_a?(::CBOR::Tagged)
       end
 
-      data = section_with_cid(starting_node_cid, use_map: true, return_body: false)&.decoded_body
+      data = section_with_cid(starting_node_cid, use_map: true)&.decoded_body
       raise DecodeError, "MST node not found in the archive: #{starting_node_cid.inspect}" if data.nil?
 
       if data['l']

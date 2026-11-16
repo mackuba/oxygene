@@ -267,52 +267,22 @@ describe Oxygene::CARArchive do
   end
 
   describe "#section_with_cid" do
-    it "should find a section with given CID and return its body" do
+    it "should find a section with given CID and return the section object" do
       cid = Oxygene::CID.from_json(record_cid)
 
-      body = archive.section_with_cid(cid)
-      body.should be_a(Hash)
-    end
-
-    context "with return_body: true" do
-      it "should find a section with given CID and return its body" do
-        cid = Oxygene::CID.from_json(record_cid)
-
-        body = archive.section_with_cid(cid, return_body: true)
-        body.should be_a(Hash)
-      end
-
-      it "should return the body converted to ATProto JSON representation" do
-        root = archive.section_with_cid(archive.roots.first)
-
-        root["did"].should == "did:plc:rnpkyqnmsw4ipey6eotbdnnf"
-        root["rev"].should == "3msigk4u5hz2z"
-        root["version"].should == 3
-        root["prev"].should be_nil
-        root["data"].should == { "$link" => Oxygene::CID.from_json(data_cid) }
-        root["sig"].keys.should == ["$bytes"]
-        Base64.decode64(root["sig"]["$bytes"]).bytesize.should == 64
-      end
-    end
-
-    context "with return_body: false" do
-      it "should find a section with given CID and return the section object" do
-        cid = Oxygene::CID.from_json(record_cid)
-
-        section = archive.section_with_cid(cid, return_body: false)
-        section.should be_a(Oxygene::CARSection)
-        section.cid.should == cid
-      end
+      section = archive.section_with_cid(cid)
+      section.should be_a(Oxygene::CARSection)
+      section.cid.should == cid
     end
 
     it "should also accept CID binary data as a string" do
       cid = Oxygene::CID.from_json(record_cid)
 
-      section = archive.section_with_cid(cid.cbor_form, return_body: false)
+      section = archive.section_with_cid(cid.cbor_form)
       section.should_not be_nil
       section.cid.should == cid
 
-      section2 = archive.section_with_cid(cid.cbor_form, return_body: false)
+      section2 = archive.section_with_cid(cid.cbor_form)
       section2.should equal(section)
     end
 
@@ -333,17 +303,6 @@ describe Oxygene::CARArchive do
       end
     end
 
-    it "should decode the firehose record body" do
-      cid = Oxygene::CID.from_json(record_cid)
-
-      archive.section_with_cid(cid).should == {
-        "text" => "I have some amazing news everyone. It’s Friday.",
-        "$type" => "app.bsky.feed.post",
-        "langs" => ["en"],
-        "createdAt" => "2026-08-07T11:15:44.513Z"
-      }
-    end
-
     context "with use_map: true" do
       let(:early_cid) { Oxygene::CID.from_json("bafyreihglybf3ix6ctig27d53547wrc4zwcohkah76hq55nohacsdacfm4") }
       let(:section_map) { archive.instance_variable_get(:@section_map) }
@@ -353,7 +312,7 @@ describe Oxygene::CARArchive do
       end
 
       it "should add lazily parsed sections to the map" do
-        section = archive.section_with_cid(early_cid, use_map: true, return_body: false)
+        section = archive.section_with_cid(early_cid, use_map: true)
         section.should_not be_nil
 
         parsed_sections.length.should == 3
@@ -368,7 +327,7 @@ describe Oxygene::CARArchive do
           s.should_not be_nil
 
           # loading some more without use_map
-          record_section = archive.section_with_cid(Oxygene::CID.from_json(record_cid), return_body: false)
+          record_section = archive.section_with_cid(Oxygene::CID.from_json(record_cid))
           record_section.should_not be_nil
 
           parsed_sections.length.should == 10
@@ -376,7 +335,7 @@ describe Oxygene::CARArchive do
           map_needs_update.should == true
 
           # map should be updated and used for lookup
-          section = archive.section_with_cid(record_section.cid, use_map: true, return_body: false)
+          section = archive.section_with_cid(record_section.cid, use_map: true)
           section.should equal(record_section)
 
           section_map.length.should == 10
@@ -399,7 +358,7 @@ describe Oxygene::CARArchive do
           map_needs_update.should == true
 
           # map should be updated and used for lookup
-          root = archive.section_with_cid(archive.roots.first, use_map: true, return_body: false)
+          root = archive.section_with_cid(archive.roots.first, use_map: true)
           root.should_not be_nil
 
           section_map.length.should == 11
@@ -438,11 +397,11 @@ describe Oxygene::CARArchive do
       it "should also accept CID binary data as a string" do
         cid = Oxygene::CID.from_json(record_cid)
 
-        section = archive.section_with_cid(cid.cbor_form, use_map: true, return_body: false)
+        section = archive.section_with_cid(cid.cbor_form, use_map: true)
         section.should_not be_nil
         section.cid.should == cid
 
-        section2 = archive.section_with_cid(cid.cbor_form, use_map: true, return_body: false)
+        section2 = archive.section_with_cid(cid.cbor_form, use_map: true)
         section2.should equal(section)
       end
     end
@@ -452,7 +411,7 @@ describe Oxygene::CARArchive do
       let(:section_map) { archive.instance_variable_get(:@section_map) }
 
       it "should not add parsed sections to the map" do
-        section = archive.section_with_cid(early_cid, use_map: false, return_body: false)
+        section = archive.section_with_cid(early_cid, use_map: false)
         section.should_not be_nil
 
         parsed_sections.length.should == 3
@@ -460,13 +419,13 @@ describe Oxygene::CARArchive do
       end
 
       it "should not use the map for lookup" do
-        section = archive.section_with_cid(early_cid, use_map: false, return_body: false)
+        section = archive.section_with_cid(early_cid, use_map: false)
         section.should_not be_nil
 
-        record_section = archive.section_with_cid(Oxygene::CID.from_json(record_cid), use_map: false, return_body: false)
+        record_section = archive.section_with_cid(Oxygene::CID.from_json(record_cid), use_map: false)
         record_section.should_not be_nil
 
-        section2 = archive.section_with_cid(early_cid, use_map: false, return_body: false)
+        section2 = archive.section_with_cid(early_cid, use_map: false)
         section2.should equal(section)
 
         parsed_sections.length.should == 10

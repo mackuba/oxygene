@@ -73,19 +73,19 @@ module Oxygene
     #
     # @param cid [CID, String] a CID object or its binary CBOR representation, including the leading null byte
     # @param use_map [Boolean] whether to use and update the lookup index that maps CIDs to sections
-    # @param return_body [Boolean] whether to return the section's JSON body directly instead of an {Oxygene::CARSection} object
     #
-    # @return [Hash, Array, CARSection, nil] the requested section or its decoded body converted to ATProto JSON, or nil if not found
+    # @return [Hash, Array, CARSection, nil] the requested section or its decoded body converted to ATProto JSON,
+    #   or nil if not found
     # @raise [DecodeError] if a section is truncated or malformed
     # @raise [UnsupportedError] if a section uses an unsupported CID encoding
 
-    def section_with_cid(cid, use_map: false, return_body: true)
+    def section_with_cid(cid, use_map: false)
       if found_section = find_parsed_section(cid, use_map)
-        return (return_body ? found_section.json_body : found_section)
+        return found_section
       end
 
       if found_section = parse_sections_until_match(cid, use_map)
-        return (return_body ? found_section.json_body : found_section)
+        return found_section
       end
 
       nil
