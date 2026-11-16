@@ -5,13 +5,6 @@ require 'base64'
 require_relative 'cid'
 require_relative 'errors'
 
-# tmp
-module CBOR
-  def self.decode_sequence(data)
-    Oxygene::CBOR.decode_sequence(data)
-  end
-end
-
 module Oxygene
 
   #
