@@ -20,8 +20,10 @@ The functionality currently includes:
 
 - Base32 encoder/decoder
 - CAR archive/repo parser
+- STAR file parser
 - CID wrapper
-- and CBOR decoding (through the [cbor gem](https://github.com/cabo/cbor-ruby) for now)
+- varint reader
+- and a CBOR decoder for decoding the ATProto subset of [DRISL/CBOR](https://dasl.ing/drisl.html)
 
 The gem intentionally only includes support for the parts of these standards that are in use in ATProto, i.e. it doesn't handle all possible types of CIDs defined in the CID standard, only generates lowercase Base32, and so on.
 
@@ -38,24 +40,70 @@ Or add this to your app's `Gemfile`:
 
     gem 'oxygene', '~> 0.1'
 
+> [!NOTE]
+> The readme below is already updated for not yet released 0.2 version.
+
 
 ## Usage
 
-### CID
+### CBOR
 
-The `Oxygene::CID` class is an immutable object wrapper for CIDs (Content Identifiers), both in the binary/CBOR form and in the Base32-encoded JSON string form.
-
-To create one from a CBOR tag object (`CBOR::Tagged`):
+Use `Oxygene::CBOR` to decode CBOR:
 
 ```rb
-data = CBOR.decode(file)
-cid = CID.from_cbor_tag(data['cid'])
+data = Oxygene::CBOR.decode(bytes)
+```
+
+The values are decoded into Ruby hashes, arrays, strings and so on. Binary strings are returned as strings with `Encoding::BINARY`, and tag 42 CID values as `Oxygene::CID` objects.
+
+If you want the data in "[ATProto JSON](https://atproto.com/specs/data-model#json-representation)" form instead, with binary strings encoded as `$bytes` objects with Base64 data and CIDs as `$link` objects, pass the `json: true` option:
+
+```rb
+json = Oxygene::CBOR.decode(bytes, json: true)
+```
+
+For the firehose message frames, which use a kind of non-standard form of two top-level map items just concatenated together, use the `#decode_sequence` version (`#decode` requires the decoded result to be one complete item with no extra bytes after it):
+
+```rb
+objects = Oxygene::CBOR.decode_sequence(bytes)
+raise DecodeError if objects.length != 2
+
+header, payload = objects
+```
+
+> [!NOTE]
+> Oxygene 0.2+ includes a custom ATProto-specific CBOR/DRISL parser in pure Ruby, replacing the [cbor gem](https://github.com/cabo/cbor-ruby) with a native C module that was used earlier. The pure Ruby parser is almost as fast or slightly slower than the `cbor` gem when run on recent Ruby versions with YJIT enabled; however, it can be significantly slower (e.g. over 2× slower) when running without YJIT. That difference is for the CBOR decoding itself, which is normally only a small fraction of the work involved in firehose processing.
+>
+> If performance matters to you, or you need to do some work where CBOR decoding is a significant % of the whole time spent, and you don't want to or can't use YJIT, you can optionally add the `cbor` gem explicitly to the `Gemfile` and require the opt-in `oxygene/cbor_native` module, which replaces the `Oxygene::CBOR` decoding methods with calls to the `cbor` gem; or, just use the `cbor` gem directly and skip Oxygene, depending on what you need. (But if performance matters to you, you should really be running the latest Ruby with YJIT enabled anyway.)
+>
+> The `cbor_native` module should not be needed if you do have YJIT enabled, although you can always benchmark this for your specific use case. The advantage of the pure Ruby parser, apart from getting rid of one dependency, is that it does more strict validation of the input to reject any CBOR not valid in ATProto, e.g. it checks that maps have only string keys that are correctly sorted, rejects float numbers, tag values other than CID, non-canonical number encoding, and so on. The `cbor` gem is a general CBOR decoder, which does not constrain the input to only valid DAG-CBOR/DRISL.
+
+
+### CID
+
+The `Oxygene::CID` class is an immutable object wrapper for CIDs (Content Identifiers), both in the binary/CBOR form and in the Base32-encoded JSON string form. You will normally encounter those included in data decoded from CAR/CBOR, rather than creating one yourself.
+
+If you need to create one manually, how you do it depends on which representation you got as the input.
+
+To create a CID from raw binary bytes:
+
+```rb
+cid = Oxygene::CID.new(data, binary: true)
+```
+
+From binary data with a `\x00` prefix, as decoded from CBOR tag 42:
+
+```rb
+cid = Oxygene::CID.new(data, binary: true, cbor_prefix: true)
 ```
 
 To create one from a JSON representation:
 
 ```rb
-cid = CID.from_json(event['cid'])
+cid = Oxygene::CID.from_json(value)
+
+# or:
+cid = Oxygene::CID.new(value, binary: false)
 ```
 
 Both can be converted to the other representation:
@@ -75,7 +123,7 @@ cid.json_form
 
 ### CAR archives & repos
 
-`Oxygene::CARArchive` is a wrapper for any CAR archive file, including e.g. in particular the kind that's contained in a `blocks` field in a `:commit` firehose message.
+`Oxygene::CARArchive` is a wrapper for any CAR archive file, including e.g. in particular the kind that's contained in a `blocks` field in a `:commit` firehose message, or downloaded CAR archives of ATProto repos.
 
 Create it passing it the binary data to decode:
 
@@ -95,19 +143,17 @@ You can parse and access the sections in the following ways:
 
 Sections are represented as `Oxygene::CARSection` objects. A section has a `#cid`, and can return the body decoded from the binary CBOR data in two ways:
 
-- `#decoded_body` decodes the CBOR into a Ruby `Hash`, but besides that leaves it as is; this means that e.g. CIDs are included as `CBOR::Tagged` objects
-- `#json_body` additionally makes a recursive conversion of the object to an "ATProto JSON" as described in [ATProto Data Model](https://atproto.com/specs/data-model):
+- `#decoded_body` decodes the CBOR into a Ruby `Hash`, but leaves binary strings as strings and returns CIDs as `Oxygene::CID` objects (calling `Oxygene::CBOR.decode` with `json: false`, see [CBOR section](#cbor))
+- `#json_body` returns data in the "ATProto JSON" form as described in [ATProto Data Model](https://atproto.com/specs/data-model):
   - CIDs are converted to `{ "$link": "(base32 representation)" }`
   - binary strings are converted to `{ "$bytes": "(base64 encoded data)" }`
-
-For backwards compatibility reasons, `#section_with_cid` currently returns the `#json_body` of a section directly, unless you pass `return_body: false` to return a `CARSection`. This will be changed in a future version.
 
 For .car account repos, there is additionally a subclass of `CARArchive` called `CARRepo`, which lets you extract the repo's records from the archive's Merkle Search Tree.
 
 Create a repo reader like this:
 
 ```rb
-car = Oxygene::CARRepo.new(File.read(repo_path))
+car = Oxygene::CARRepo.new(File.binread(repo_path))
 ```
 
 Then, iterate over the records using the `#walk_all_nodes` method. The records are indexed by the record "path", which is the NSID collection + the rkey joined with a `/`, and are returned in alphabetical order sorted by that path key (so by collection first and then by rkey within a collection):
